@@ -1,8 +1,20 @@
 import { NextResponse } from 'next/server';
 import * as Sentry from "@sentry/nextjs";
-import { resend } from '../../../lib/resend';
+import nodemailer from 'nodemailer';
 import dbConnect from '../../../lib/db';
 import Subscription from '../../../models/Subscription';
+
+const transporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST,
+  port: Number(process.env.SMTP_PORT || 587),
+  secure: process.env.SMTP_SECURE === 'true',
+  auth: {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS,
+  },
+});
+
+const MAIL_FROM = process.env.SMTP_FROM || process.env.SMTP_USER || '';
 
 export async function GET(req: Request) {
   try {
@@ -41,15 +53,12 @@ export async function GET(req: Request) {
       const renewalLink = `${baseUrl}/checkout/${planIdStr}`;
 
       try {
-        const sendResult = await resend.emails.send({
-          from: 'Paynexa <onboarding@resend.dev>',
+        await transporter.sendMail({
+          from: MAIL_FROM,
           to: sub.userEmail,
           subject: 'Notice: Your Paynexa Subscription Expires in 3 Days',
           html: generateEmailTemplate("Subscription Expiring Soon", `Your subscription will expire on <strong>${new Date(sub.expiryDate).toLocaleDateString()}</strong>. Renew now to avoid any disruptions.`, renewalLink, sub.userAddress)
         });
-        if (sendResult?.error) {
-          console.error(`❌ Resend warning error for ${sub.userAddress}:`, sendResult.error);
-        }
         
         sub.reminderSent = true;
         await sub.save();
@@ -80,15 +89,12 @@ export async function GET(req: Request) {
 
       try {
         if (sub.userEmail) {
-          const sendResult = await resend.emails.send({
-            from: 'Paynexa <onboarding@resend.dev>',
+          await transporter.sendMail({
+            from: MAIL_FROM,
             to: sub.userEmail,
             subject: 'Action Required: Your Infrastructure Access has Expired',
             html: generateEmailTemplate("Access Paused", `The subscription for wallet expired on <strong>${new Date(sub.expiryDate).toLocaleDateString()}</strong>. Please renew your plan using the button below to prevent data loss.`, renewalLink, sub.userAddress)
           });
-          if (sendResult?.error) {
-            console.error(`❌ Resend expiration error for ${sub.userAddress}:`, sendResult.error);
-          }
         }
 
         sub.status = 'expired';

@@ -3,9 +3,21 @@ import dbConnect from '../../lib/db';
 import Subscription from '../../models/Subscription';
 import PaymentAttempt from '../../models/PaymentAttempt';
 import Plan from '../../models/Plans';
-import { resend } from '../../lib/resend';
+import nodemailer from 'nodemailer';
 
 const ALLOWED_CURRENCIES = ['USDC', 'USDT', 'ETH'] as const;
+
+const transporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST,
+  port: Number(process.env.SMTP_PORT || 587),
+  secure: process.env.SMTP_SECURE === 'true',
+  auth: {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS,
+  },
+});
+
+const MAIL_FROM = process.env.SMTP_FROM || process.env.SMTP_USER || '';
 
 export async function POST(req: Request) {
   try {
@@ -173,8 +185,8 @@ export async function POST(req: Request) {
     try {
       const environmentTag = resolvedMode === 'testnet' ? '[TEST MODE] ' : '';
 
-      await resend.emails.send({
-        from: 'Paynexa <onboarding@resend.dev>',
+      await transporter.sendMail({
+        from: MAIL_FROM,
         to: normalizedEmail,
         subject: `${environmentTag}Payment Confirmed - Your Subscription is Active!`,
         html: `
